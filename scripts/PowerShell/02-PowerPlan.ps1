@@ -39,9 +39,13 @@ try {
 
     $chassis = Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue
     $portableTypes = @(8, 9, 10, 11, 12, 14, 18, 21)
+    $fixedTypes = @(3, 4, 5, 6, 7, 15, 16, 17, 23)
     $isNotebook = $false
+    $isDesktop = $false
     if ($chassis -and $chassis.ChassisTypes) {
-        $isNotebook = @($chassis.ChassisTypes | Where-Object { $_ -in $portableTypes }).Count -gt 0
+        $reportedTypes = @($chassis.ChassisTypes)
+        $isNotebook = @($reportedTypes | Where-Object { $_ -in $portableTypes }).Count -gt 0
+        $isDesktop = -not $isNotebook -and (@($reportedTypes | Where-Object { $_ -in $fixedTypes }).Count -gt 0)
     }
 
     $batteries = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
@@ -52,7 +56,7 @@ try {
         $onBattery = @($batteries | Where-Object { $_.BatteryStatus -eq 1 }).Count -gt 0
     }
 
-    $deviceType = if ($isNotebook) { 'Notebook' } elseif ($chassis) { 'Desktop/other fixed device' } else { 'Unknown' }
+    $deviceType = if ($isNotebook) { 'Notebook' } elseif ($isDesktop) { 'Desktop' } else { 'Unknown' }
     Write-Output ("Detected device: {0}" -f $deviceType)
     Write-Output ("Battery detected: {0}" -f $hasBattery)
     if ($hasBattery) {
@@ -65,7 +69,7 @@ try {
         throw 'Could not determine the active power scheme.'
     }
 
-    if ($isNotebook -or -not $chassis) {
+    if (-not $isDesktop) {
         if ($isNotebook -and $onBattery) {
             Write-Output 'Safe skip: notebook is running on battery. The current power plan was left unchanged.'
         }
@@ -73,7 +77,7 @@ try {
             Write-Output 'Safe skip: notebook detected. The current plan was left unchanged until AC/DC-aware tuning is implemented.'
         }
         else {
-            Write-Output 'Safe skip: device type could not be confirmed as a desktop. No power-plan changes were made.'
+            Write-Output 'Safe skip: device chassis could not be classified confidently. No power-plan changes were made.'
         }
         Write-Output ("Current plan: {0}" -f $originalGuid)
         exit 0
